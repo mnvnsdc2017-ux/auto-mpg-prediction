@@ -1,0 +1,340 @@
+<meta charset="utf-8">
+<title>Predictor de Consumo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Diseño: herramienta de dos columnas (datos del auto a la izquierda, resultado a la derecha); en celular se apilan.
+   Tokens: tinta verde oscura, fondo gris verdoso, acento verde azulado, ámbar para el rango de incertidumbre. */
+:root {
+  --bg: #eef2f0;
+  --surface: #ffffff;
+  --surface-2: #e3eae7;
+  --fg: #14211d;
+  --muted: #55655f;
+  --line: #cfd9d5;
+  --accent: #0b6b5c;
+  --accent-fg: #ffffff;
+  --band: #d68a1c;
+  --warn: #a14b00;
+  --warn-bg: #fbeed9;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1613; --surface: #16211d; --surface-2: #1f2e29; --fg: #e6efeb; --muted: #9bb0a8;
+    --line: #2b3b36; --accent: #4cc9ac; --accent-fg: #06201a; --band: #f0a73c; --warn: #f2b266; --warn-bg: #3a2a14;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1613; --surface: #16211d; --surface-2: #1f2e29; --fg: #e6efeb; --muted: #9bb0a8;
+  --line: #2b3b36; --accent: #4cc9ac; --accent-fg: #06201a; --band: #f0a73c; --warn: #f2b266; --warn-bg: #3a2a14;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
+  padding-block: 28px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+h1 { font-family: var(--font-display); font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.1; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-family: var(--font-display); font-size: 1.05rem; margin: 0; }
+.sub { color: var(--muted); margin: 6px 0 0; max-width: 62ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.label-s { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 420px) { .fields { grid-template-columns: minmax(0, 1fr); } }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label, .field .lab { font-size: 13px; font-weight: 600; }
+.field input, .field select {
+  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 10px; width: 100%; min-width: 0; font-variant-numeric: tabular-nums;
+}
+.field input:focus-visible, .field select:focus-visible, .chip:focus-visible, .seg input:focus-visible + span {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.hint { font-size: 12px; color: var(--muted); }
+.hint.out { color: var(--warn); font-weight: 500; }
+.field.full { grid-column: 1 / -1; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { flex: 1; position: relative; font-weight: 500; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; text-align: center; padding: 8px 6px; background: var(--bg); font-size: 14px; }
+.seg input:checked + span { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.result-main { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.big { font-family: var(--font-display); font-weight: 700; font-size: clamp(3rem, 9vw, 4.2rem); line-height: 1; font-variant-numeric: tabular-nums; }
+.unit { color: var(--muted); font-size: 1rem; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.stat { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.stat b { display: block; font-family: var(--font-display); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); font-size: 12px; }
+.gauge { position: relative; height: 12px; border-radius: 6px; background: var(--surface-2); margin: 26px 0 44px; }
+.gauge .band { position: absolute; top: 0; bottom: 0; background: var(--band); opacity: 0.55; border-radius: 6px; }
+.gauge .pin { position: absolute; top: -5px; width: 4px; height: 22px; background: var(--accent); border-radius: 2px; transform: translateX(-2px); }
+.gauge .mean { position: absolute; top: -4px; width: 0; height: 20px; border-left: 2px dashed var(--muted); }
+.gauge .tag { position: absolute; top: 24px; font-size: 11px; color: var(--muted); white-space: nowrap; transform: translateX(-50%); }
+.gauge .tag.top { top: -22px; }
+.gauge .ends { position: absolute; left: 0; right: 0; top: 24px; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.verdict { margin: 0; font-weight: 500; }
+.warnbox { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.imp { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.imp li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 42px; gap: 10px; align-items: center; font-size: 13px; }
+.imp .bar { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
+.imp .bar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
+.imp .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.foot { font-size: 12.5px; color: var(--muted); max-width: 80ch; }
+.foot b { color: var(--fg); }
+#err { display: none; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Predictor de consumo vehicular</h1>
+    <p class="sub">Ingresa las características de un auto y el modelo estima cuántas millas por galón rinde. Random Forest de 200 árboles entrenado con 398 vehículos reales del dataset UCI Auto MPG.</p>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="h-in">
+      <h2 id="h-in">Características del auto</h2>
+      <div>
+        <div class="label-s" style="margin-bottom:8px">Ejemplos para probar</div>
+        <div class="chips" id="presets"></div>
+      </div>
+      <form class="fields" id="form" autocomplete="off">
+        <div class="field">
+          <label for="cyl">Cilindros</label>
+          <select id="cyl">
+            <option>3</option><option>4</option><option>5</option><option>6</option><option>8</option>
+          </select>
+          <span class="hint">3 a 8 en el dataset</span>
+        </div>
+        <div class="field">
+          <label for="cc">Cilindrada (cc)</label>
+          <input id="cc" type="number" inputmode="numeric" step="50">
+          <span class="hint" id="h-cc"></span>
+        </div>
+        <div class="field">
+          <label for="hp">Potencia (hp)</label>
+          <input id="hp" type="number" inputmode="numeric" step="5">
+          <span class="hint" id="h-hp"></span>
+        </div>
+        <div class="field">
+          <label for="kg">Peso (kg)</label>
+          <input id="kg" type="number" inputmode="numeric" step="25">
+          <span class="hint" id="h-kg"></span>
+        </div>
+        <div class="field">
+          <label for="acc">Aceleración 0 a 96 km/h (s)</label>
+          <input id="acc" type="number" inputmode="decimal" step="0.5">
+          <span class="hint" id="h-acc"></span>
+        </div>
+        <div class="field">
+          <label for="yr">Año del modelo</label>
+          <input id="yr" type="number" inputmode="numeric" step="1" min="1900" max="2100">
+          <span class="hint" id="h-yr"></span>
+        </div>
+        <div class="field full">
+          <span class="lab" id="lab-origin">Origen del fabricante</span>
+          <div class="seg" role="radiogroup" aria-labelledby="lab-origin">
+            <label><input type="radio" name="origin" value="usa" checked><span>EE.UU.</span></label>
+            <label><input type="radio" name="origin" value="europe"><span>Europa</span></label>
+            <label><input type="radio" name="origin" value="japan"><span>Japón</span></label>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="h-out" aria-live="polite">
+      <h2 id="h-out">Consumo estimado</h2>
+      <div id="err" class="warnbox"></div>
+      <div id="res">
+        <div class="result-main"><span class="big" id="mpg">–</span><span class="unit">millas por galón (mpg)</span></div>
+        <div class="gauge" id="gauge">
+          <div class="band" id="band"></div>
+          <div class="mean" id="mean"></div>
+          <div class="pin" id="pin"></div>
+          <div class="tag top" id="tag-mean">promedio del dataset</div>
+          <div class="ends"><span>5 mpg</span><span>50 mpg</span></div>
+        </div>
+        <p class="verdict" id="verdict"></p>
+        <div class="stats">
+          <div class="stat"><b id="kmgal">–</b><small>km por galón</small></div>
+          <div class="stat"><b id="l100">–</b><small>litros cada 100 km</small></div>
+          <div class="stat"><b id="rng">–</b><small>rango probable en mpg (80% de los árboles)</small></div>
+          <div class="stat"><b id="kml">–</b><small>km por litro</small></div>
+        </div>
+        <div id="warn" class="warnbox" style="margin-top:14px" hidden></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="h-imp">
+    <h2 id="h-imp">Qué variables pesan más en el modelo</h2>
+    <ul class="imp" id="imp"></ul>
+    <p class="foot">Importancia calculada por el Random Forest al entrenarse (reducción de impureza). Origen suma las tres categorías.</p>
+  </section>
+
+  <p class="foot" id="foot"></p>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var CU_IN_TO_CC = 16.387064, KG_TO_LB = 2.2046226, MPG_TO_KMGAL = 1.609344, GAL_L = 3.785411784;
+  var M = null;
+
+  var PRESETS = [
+    { n: "Compacto japonés (1980)", cyl: 4, cc: 1600, hp: 75, kg: 900, acc: 15, yr: 1980, o: "japan" },
+    { n: "Sedán V8 estadounidense (1973)", cyl: 8, cc: 5700, hp: 150, kg: 1800, acc: 12, yr: 1973, o: "usa" },
+    { n: "Familiar europeo (1979)", cyl: 4, cc: 1970, hp: 90, kg: 1200, acc: 15.5, yr: 1979, o: "europe" }
+  ];
+
+  var LABELS = { displacement: "Cilindrada", weight: "Peso", horsepower: "Potencia", model_year: "Año del modelo", cylinders: "Cilindros", acceleration: "Aceleración", origin: "Origen" };
+
+  function fmt(v, d) { return v.toLocaleString("es-PE", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+  function predictAll(x) {
+    // Cada árbol se recorre desde la raíz: si x[variable] <= umbral va a la izquierda, si no a la derecha.
+    var xf = x.map(Math.fround), out = new Array(M.trees.length);
+    for (var i = 0; i < M.trees.length; i++) {
+      var t = M.trees[i], n = 0;
+      while (t.l[n] !== -1) { n = xf[t.f[n]] <= t.t[n] ? t.l[n] : t.r[n]; }
+      out[i] = t.v[n];
+    }
+    return out;
+  }
+  window.__predictAll = predictAll;
+
+  function readInputs() {
+    var g = function (id) { return parseFloat($(id).value); };
+    return {
+      cyl: g("cyl"), cc: g("cc"), hp: g("hp"), kg: g("kg"), acc: g("acc"), yr: g("yr"),
+      o: document.querySelector('input[name="origin"]:checked').value
+    };
+  }
+
+  function vector(v) {
+    var byName = {
+      cylinders: v.cyl, displacement: v.cc / CU_IN_TO_CC, horsepower: v.hp, weight: v.kg * KG_TO_LB,
+      acceleration: v.acc, model_year: v.yr - 1900,
+      origin_europe: v.o === "europe" ? 1 : 0, origin_japan: v.o === "japan" ? 1 : 0, origin_usa: v.o === "usa" ? 1 : 0
+    };
+    return M.features.map(function (f) { return byName[f]; });
+  }
+
+  function pos(m) { return Math.max(0, Math.min(100, (m - 5) / 45 * 100)); }
+
+  function outOfRange(v) {
+    var R = M.ranges, msgs = [];
+    var chk = function (val, lo, hi, name, unit, conv) {
+      if (val < lo || val > hi) msgs.push(name + " (" + fmt(conv(lo), 0) + " a " + fmt(conv(hi), 0) + " " + unit + ")");
+    };
+    chk(v.cc, R.displacement[0] * CU_IN_TO_CC, R.displacement[1] * CU_IN_TO_CC, "cilindrada", "cc", function (a) { return a; });
+    chk(v.hp, R.horsepower[0], R.horsepower[1], "potencia", "hp", function (a) { return a; });
+    chk(v.kg, R.weight[0] / KG_TO_LB, R.weight[1] / KG_TO_LB, "peso", "kg", function (a) { return a; });
+    chk(v.acc, R.acceleration[0], R.acceleration[1], "aceleración", "s", function (a) { return a; });
+    if (v.yr < 1900 + R.model_year[0] || v.yr > 1900 + R.model_year[1]) msgs.push("año (" + (1900 + R.model_year[0]) + " a " + (1900 + R.model_year[1]) + ")");
+    return msgs;
+  }
+
+  function update() {
+    if (!M) return;
+    var v = readInputs();
+    var bad = [v.cyl, v.cc, v.hp, v.kg, v.acc, v.yr].some(function (n) { return !isFinite(n) || n <= 0; });
+    var err = $("err"), res = $("res");
+    if (bad) {
+      err.style.display = "block"; err.textContent = "Completa todos los campos con valores mayores que cero para ver la estimación.";
+      res.style.opacity = "0.35"; return;
+    }
+    err.style.display = "none"; res.style.opacity = "1";
+
+    var preds = predictAll(vector(v));
+    var mean = preds.reduce(function (a, b) { return a + b; }, 0) / preds.length;
+    var s = preds.slice().sort(function (a, b) { return a - b; });
+    var p10 = s[Math.floor(s.length * 0.1)], p90 = s[Math.floor(s.length * 0.9) - 1];
+
+    $("mpg").textContent = fmt(mean, 1);
+    $("kmgal").textContent = fmt(mean * MPG_TO_KMGAL, 1);
+    $("l100").textContent = fmt(235.215 / mean, 1);
+    $("kml").textContent = fmt(mean * MPG_TO_KMGAL / GAL_L, 1);
+    $("rng").textContent = fmt(p10, 1) + " a " + fmt(p90, 1);
+
+    $("pin").style.left = pos(mean) + "%";
+    $("band").style.left = pos(p10) + "%";
+    $("band").style.width = Math.max(0.8, pos(p90) - pos(p10)) + "%";
+    var avg = M.metrics.mpg_mean;
+    $("mean").style.left = pos(avg) + "%";
+    $("tag-mean").style.left = pos(avg) + "%";
+
+    var diff = (mean - avg) / avg * 100;
+    $("verdict").textContent = Math.abs(diff) < 3
+      ? "Rinde cerca del promedio de los autos del dataset (" + fmt(avg, 1) + " mpg)."
+      : "Rinde " + fmt(Math.abs(diff), 0) + "% " + (diff > 0 ? "más" : "menos") + " que el promedio de los autos del dataset (" + fmt(avg, 1) + " mpg).";
+
+    var msgs = outOfRange(v), w = $("warn");
+    if (msgs.length) {
+      w.hidden = false;
+      w.textContent = "Valores fuera de lo que vio el modelo al entrenar: " + msgs.join("; ") + ". La estimación es menos confiable.";
+    } else { w.hidden = true; }
+  }
+
+  function setInputs(p) {
+    $("cyl").value = p.cyl; $("cc").value = p.cc; $("hp").value = p.hp; $("kg").value = p.kg;
+    $("acc").value = p.acc; $("yr").value = p.yr;
+    document.querySelector('input[name="origin"][value="' + p.o + '"]').checked = true;
+    update();
+  }
+
+  function init() {
+    var R = M.ranges;
+    $("h-cc").textContent = "Dataset: " + fmt(R.displacement[0] * CU_IN_TO_CC, 0) + " a " + fmt(R.displacement[1] * CU_IN_TO_CC, 0);
+    $("h-hp").textContent = "Dataset: " + fmt(R.horsepower[0], 0) + " a " + fmt(R.horsepower[1], 0);
+    $("h-kg").textContent = "Dataset: " + fmt(R.weight[0] / KG_TO_LB, 0) + " a " + fmt(R.weight[1] / KG_TO_LB, 0);
+    $("h-acc").textContent = "Dataset: " + fmt(R.acceleration[0], 1) + " a " + fmt(R.acceleration[1], 1);
+    $("h-yr").textContent = "Dataset: " + (1900 + R.model_year[0]) + " a " + (1900 + R.model_year[1]);
+
+    var box = $("presets");
+    PRESETS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = p.n;
+      b.addEventListener("click", function () { setInputs(p); });
+      box.appendChild(b);
+    });
+
+    var imp = {};
+    Object.keys(M.importance).forEach(function (k) {
+      var key = k.indexOf("origin_") === 0 ? "origin" : k;
+      imp[key] = (imp[key] || 0) + M.importance[k];
+    });
+    var rows = Object.keys(imp).sort(function (a, b) { return imp[b] - imp[a]; });
+    var max = imp[rows[0]];
+    $("imp").innerHTML = rows.map(function (k) {
+      return '<li><span>' + LABELS[k] + '</span><span class="bar"><i style="width:' + (imp[k] / max * 100).toFixed(1) + '%"></i></span><span class="pct">' + (imp[k] * 100).toFixed(1) + '%</span></li>';
+    }).join("");
+
+    var m = M.metrics;
+    $("foot").innerHTML = "<b>Sobre el modelo.</b> Random Forest de scikit-learn con 200 árboles, validación cruzada de 10 folds: R² = " + fmt(m.r2_rf, 2) +
+      ", RMSE = " + fmt(m.rmse_rf, 1) + " mpg, MAE = " + fmt(m.mae_rf, 1) + " mpg (" + m.n + " vehículos). " +
+      "Los datos son de autos fabricados entre 1970 y 1982, no de Lima ni actuales, así que sirve como demostración del método y no como cifra para un auto de hoy. " +
+      "Las entradas en cc y kg se convierten a pulgadas cúbicas y libras, que son las unidades del dataset.";
+
+    ["cyl", "cc", "hp", "kg", "acc", "yr"].forEach(function (id) { $(id).addEventListener("input", update); });
+    document.querySelectorAll('input[name="origin"]').forEach(function (r) { r.addEventListener("change", update); });
+    $("form").addEventListener("submit", function (e) { e.preventDefault(); });
+    setInputs(PRESETS[0]);
+  }
+
+  fetch("model.json").then(function (r) { return r.json(); }).then(function (m) { M = m; window.__M = m; init(); })
+    .catch(function () {
+      var e = $("err"); e.style.display = "block";
+      e.textContent = "No se pudo cargar model.json. Si abriste el archivo con doble clic, ejecuta un servidor local (python -m http.server) y abre http://localhost:8000.";
+    });
+})();
+</script>
